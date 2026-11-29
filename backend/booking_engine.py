@@ -1285,6 +1285,20 @@ def newly_overdue(conn, now: datetime) -> list:
     return rows
 
 
+def expire_pending(conn, now: datetime) -> list:
+    """Cancel requests nobody confirmed before their end time (it is too late to lend anything). Returns the rows that changed."""
+    marks = ",".join("?" * len(PENDING_STATUSES))
+    rows = [dict(r) for r in conn.execute(
+        f"SELECT * FROM bookings WHERE status IN ({marks}) AND end_at < ?", (*PENDING_STATUSES, now.strftime(FMT)))]
+    for b in rows:
+        conn.execute("UPDATE bookings SET status = 'cancelled', decision_note = ?, updated_at = ? WHERE id = ?",
+                     ("Dibatalkan otomatis: tidak dikonfirmasi sampai batas waktu peminjaman.", now.strftime(FMT), b["id"]))
+        conn.execute("DELETE FROM booking_units WHERE booking_id = ? AND status = 'reserved'", (b["id"],))
+    if rows:
+        conn.commit()
+    return rows
+
+
 def reminder_targets(conn, now: datetime) -> dict:
     """What to remind about today: pick-ups tomorrow (H-1), returns due today, and loans already overdue."""
     tomorrow = (now.date() + timedelta(days=1)).isoformat()

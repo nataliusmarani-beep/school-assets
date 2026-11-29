@@ -71,7 +71,7 @@ export default function LoanDashboard() {
       </Block>
 
       <div className="grid lg:grid-cols-2 gap-6">
-        <Block title={t("db_pending")} count={d.pending.length} t={t}>
+        <Block title={t("db_pending")} count={c.pending} t={t}>
           <ul className="divide-y divide-slate-100 text-sm">{d.pending.map((b) => (
             <li key={b.id} className="py-2 flex justify-between gap-3"><span><Link className="font-mono text-xs text-blue-700 hover:underline" to={`/loans/${b.id}`}>{b.number}</Link> · {b.asset_name} · {b.requester_name}</span><span className="text-xs text-slate-500 whitespace-nowrap">{fmtDateTime(b.start_at)}</span></li>))}</ul>
         </Block>
