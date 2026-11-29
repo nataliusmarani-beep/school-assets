@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import api, { fmtCurrency, fmtDate, formatErr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
@@ -30,7 +31,9 @@ export default function UserAssetsPage() {
   const [data, setData] = useState(null);
   const [pending, setPending] = useState([]);
   const [q, setQ] = useState("");
-  const [selected, setSelected] = useState(null);
+  const [searchParams] = useSearchParams();
+  const [selected, setSelected] = useState(searchParams.get("user"));
+  const detailRef = useRef(null);
   const [detail, setDetail] = useState(null);
   const [handoverOpen, setHandoverOpen] = useState(false);
 
@@ -39,6 +42,12 @@ export default function UserAssetsPage() {
     api.get("/assignments", { params: { status: "pending" } }).then((r) => setPending(r.data)).catch(() => {});
   }, []);
   useEffect(() => { load(); }, [load]);
+
+  useEffect(() => { setSelected(searchParams.get("user")); }, [searchParams]);
+
+  useEffect(() => {
+    if (detail && detailRef.current) detailRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [detail?.user?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -123,7 +132,7 @@ export default function UserAssetsPage() {
               <tr key={u.id} onClick={() => setSelected(u.id)} data-testid="ua-row"
                 className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50 ${selected === u.id ? "bg-blue-50/60" : ""}`}>
                 <td className="px-4 py-3">
-                  <div className="font-medium text-slate-900">{u.name}</div>
+                  <Link to={`/user-assets?user=${u.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-slate-900 hover:text-blue-700 hover:underline" data-testid="ua-name-link">{u.name}</Link>
                   <div className="text-xs text-slate-500">{[u.department, campusLabel(u.campus)].filter(Boolean).join(" · ") || u.email}</div>
                 </td>
                 <td className="px-4 py-3 text-right font-mono">{u.personal_count}</td>
@@ -138,7 +147,7 @@ export default function UserAssetsPage() {
         </table>
       </div>
 
-      <section data-testid="ua-detail">
+      <section data-testid="ua-detail" ref={detailRef} className="scroll-mt-6">
         {!detail ? (
           <div className="text-sm text-slate-500">{t("ua_detail_hint")}</div>
         ) : (
