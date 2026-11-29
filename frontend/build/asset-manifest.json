@@ -1,7 +1,7 @@
 {
   "files": {
-    "main.css": "/static/css/main.307aebf3.css",
-    "main.js": "/static/js/main.3a204386.js",
+    "main.css": "/static/css/main.a3af8807.css",
+    "main.js": "/static/js/main.be053009.js",
     "static/js/38.63a75b16.chunk.js": "/static/js/38.63a75b16.chunk.js",
     "static/media/ypj-logo.png": "/static/media/ypj-logo.06eace968b2283edb77d.png",
     "static/media/ypj-hero.jpg": "/static/media/ypj-hero.37626d00ab9beaa19cbd.jpg",
@@ -42,12 +42,12 @@
     "static/media/id-scan.jpg": "/static/media/id-scan.83145d7a369918602e0b.jpg",
     "static/media/en-scan.jpg": "/static/media/en-scan.df49fe8dbc966ee1fd04.jpg",
     "index.html": "/index.html",
-    "main.307aebf3.css.map": "/static/css/main.307aebf3.css.map",
-    "main.3a204386.js.map": "/static/js/main.3a204386.js.map",
+    "main.a3af8807.css.map": "/static/css/main.a3af8807.css.map",
+    "main.be053009.js.map": "/static/js/main.be053009.js.map",
     "38.63a75b16.chunk.js.map": "/static/js/38.63a75b16.chunk.js.map"
   },
   "entrypoints": [
-    "static/css/main.307aebf3.css",
-    "static/js/main.3a204386.js"
+    "static/css/main.a3af8807.css",
+    "static/js/main.be053009.js"
   ]
 }
