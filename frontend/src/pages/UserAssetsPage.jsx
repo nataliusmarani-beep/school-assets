@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import api, { fmtCurrency, fmtDate, formatErr } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { useLang } from "../context/LangContext";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import AssetBundle from "../components/assets/AssetBundle";
 import HandoverDialog from "../components/assets/HandoverDialog";
 import { toast } from "sonner";
@@ -31,9 +32,8 @@ export default function UserAssetsPage() {
   const [data, setData] = useState(null);
   const [pending, setPending] = useState([]);
   const [q, setQ] = useState("");
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selected, setSelected] = useState(searchParams.get("user"));
-  const detailRef = useRef(null);
   const [detail, setDetail] = useState(null);
   const [handoverOpen, setHandoverOpen] = useState(false);
 
@@ -44,10 +44,6 @@ export default function UserAssetsPage() {
   useEffect(() => { load(); }, [load]);
 
   useEffect(() => { setSelected(searchParams.get("user")); }, [searchParams]);
-
-  useEffect(() => {
-    if (detail && detailRef.current) detailRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [detail?.user?.id]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!selected) { setDetail(null); return; }
@@ -129,10 +125,10 @@ export default function UserAssetsPage() {
           <tbody>
             {rows.length === 0 && <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-500">{t("ua_none")}</td></tr>}
             {rows.map((u) => (
-              <tr key={u.id} onClick={() => setSelected(u.id)} data-testid="ua-row"
-                className={`border-t border-slate-100 cursor-pointer hover:bg-slate-50 ${selected === u.id ? "bg-blue-50/60" : ""}`}>
+              <tr key={u.id} onClick={() => setSearchParams({ user: u.id })} data-testid="ua-row"
+                className="border-t border-slate-100 cursor-pointer hover:bg-slate-50">
                 <td className="px-4 py-3">
-                  <Link to={`/user-assets?user=${u.id}`} onClick={(e) => e.stopPropagation()} className="font-medium text-slate-900 hover:text-blue-700 hover:underline" data-testid="ua-name-link">{u.name}</Link>
+                  <Link to={`/user-assets?user=${u.id}`} className="font-medium text-slate-900 hover:text-blue-700 hover:underline" data-testid="ua-name-link">{u.name}</Link>
                   <div className="text-xs text-slate-500">{[u.department, campusLabel(u.campus)].filter(Boolean).join(" · ") || u.email}</div>
                 </td>
                 <td className="px-4 py-3 text-right font-mono">{u.personal_count}</td>
@@ -147,18 +143,22 @@ export default function UserAssetsPage() {
         </table>
       </div>
 
-      <section data-testid="ua-detail" ref={detailRef} className="scroll-mt-6">
-        {!detail ? (
-          <div className="text-sm text-slate-500">{t("ua_detail_hint")}</div>
-        ) : (
-          <>
-            <h2 className="font-display text-xl font-medium text-slate-900 mb-4">
-              {t("ua_detail_title").replace("{name}", detail.user.name)}
-            </h2>
-            <AssetBundle bundle={detail} t={t} testid="ua-bundle" />
-          </>
-        )}
-      </section>
+      <Dialog open={!!selected} onOpenChange={(o) => { if (!o) { setSelected(null); setSearchParams({}); } }}>
+        <DialogContent className="rounded-none max-w-4xl max-h-[90vh] overflow-y-auto" data-testid="ua-detail">
+          {!detail ? (
+            <div className="text-sm text-slate-500 py-8">{t("loading")}</div>
+          ) : (
+            <>
+              <DialogHeader className="pr-8">
+                <DialogTitle className="font-display text-xl font-medium text-slate-900">
+                  {t("ua_detail_title").replace("{name}", detail.user.name)}
+                </DialogTitle>
+              </DialogHeader>
+              <AssetBundle bundle={detail} t={t} testid="ua-bundle" />
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <HandoverDialog open={handoverOpen} onOpenChange={setHandoverOpen} t={t} onDone={load} />
     </div>
