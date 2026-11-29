@@ -5458,6 +5458,7 @@ async def list_loans(user: dict = Depends(get_current_user), scope: str = "mine"
     if campus:
         conds.append("b.campus = ?"); params.append(campus)
     booking_engine.mark_overdue(conn, _local_now())
+    booking_engine.expire_pending(conn, _local_now())
     rows = conn.execute(f"""SELECT b.*, COALESCE(a.name, r.name, {POOL_NAME_SQL}) AS asset_name, COALESCE(a.asset_tag, r.kind, CASE WHEN b.kind = 'pool' THEN 'pool' END) AS asset_tag
                             FROM bookings b LEFT JOIN assets a ON a.id = b.asset_id LEFT JOIN resources r ON r.id = b.resource_id
                             {'WHERE ' + ' AND '.join(conds) if conds else ''} ORDER BY b.created_at DESC LIMIT 500""", params).fetchall()
@@ -5474,6 +5475,7 @@ async def list_loans(user: dict = Depends(get_current_user), scope: str = "mine"
 async def loans_pending_count(user: dict = Depends(get_current_user)):
     conn = get_conn()
     booking_engine.mark_overdue(conn, _local_now())
+    booking_engine.expire_pending(conn, _local_now())
     mine = conn.execute("SELECT COUNT(*) FROM bookings WHERE supervisor_id = ? AND status = 'pending_supervisor'", (user["id"],)).fetchone()[0]
     manage = 0
     if user["role"] in ("super_admin", "admin") + CAMPUS_BOUND:
@@ -6197,6 +6199,11 @@ def mark_overdue_loans():
             _remind(conn, b, "loan_overdue", "Peminjaman terlambat", "<p>Aset belum dikembalikan setelah batas waktu. Mohon segera dikembalikan; pengajuan baru tidak dapat dibuat sebelum itu.</p>", True)
         if rows:
             logger.warning("Marked %d loan(s) overdue", len(rows))
+        expired = booking_engine.expire_pending(conn, _local_now())
+        for b in expired:
+            _remind(conn, b, "loan_auto_cancelled", "Pengajuan dibatalkan otomatis", "<p>Pengajuan peminjaman Anda tidak dikonfirmasi sampai batas waktu peminjaman, sehingga dibatalkan otomatis. Silakan ajukan kembali jika masih diperlukan.</p>", False)
+        if expired:
+            logger.warning("Auto-cancelled %d unconfirmed loan request(s)", len(expired))
     finally:
         conn.close()
 
@@ -6207,6 +6214,7 @@ async def loan_dashboard(user: dict = Depends(loan_viewer_required), campus: Opt
     conn = get_conn()
     now = _local_now()
     booking_engine.mark_overdue(conn, now)
+    booking_engine.expire_pending(conn, now)
     conds, params = _loan_scope(user, campus)
     where = (" AND " + " AND ".join(conds)) if conds else ""
 
