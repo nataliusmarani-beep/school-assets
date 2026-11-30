@@ -673,7 +673,7 @@ async def report_reader_required(user: dict = Depends(get_current_user)) -> dict
 
 def _report_campus(user: dict) -> Optional[str]:
     """Campus Admins only get the rows of their own campus; everyone else with report access gets all."""
-    return (user.get("campus") or "") if user.get("role") == "campus_admin" else None
+    return (user.get("campus") or "") if user.get("role") == "campus_admin" else (admin_campus(user) or None)
 
 
 async def user_manager_required(user: dict = Depends(get_current_user)) -> dict:
@@ -696,11 +696,16 @@ def _guard_campus_admin_conn(actor: dict, target, conn):
 
 def _guard_campus_admin(actor: dict, role: Optional[str], campus: Optional[str], *, existing: bool = False):
     """A Campus Admin may only create / edit / remove staff and ICT Admin accounts of their own campus."""
-    if actor.get("role") != "campus_admin":
+    if actor.get("role") != "campus_admin" and not admin_campus(actor):
         return
     own = (actor.get("campus") or "").strip()
     if not own or (campus or "").strip() != own or (role is not None and role not in CAMPUS_ADMIN_MANAGES):
-        raise HTTPException(403, "Campus Admin hanya dapat mengelola akun staff dan ICT Admin di kampusnya sendiri.")
+        raise HTTPException(403, "Anda hanya dapat mengelola akun staff dan ICT Admin di kampus Anda sendiri.")
+
+
+def admin_campus(user: dict) -> str:
+    """Campus of a Resources Admin (role admin) that is tied to a campus; '' for every other account (or an Admin without a campus)."""
+    return (user.get("campus") or "").strip() if user.get("role") == "admin" else ""
 
 
 def _transfer_in_scope(conn, user: dict, req) -> bool:
@@ -711,7 +716,7 @@ def _transfer_in_scope(conn, user: dict, req) -> bool:
     if not a:
         return role == "admin"
     if role == "admin":
-        return a["category"] not in ICT_CATEGORIES
+        return a["category"] not in ICT_CATEGORIES and (not admin_campus(user) or a["campus"] == admin_campus(user))
     return bool((user.get("campus") or "") and a["campus"] == user.get("campus"))
 
 
@@ -1497,10 +1502,12 @@ async def accept_policy(body: PolicyAcceptIn, request: Request, user: dict = Dep
 
 
 @api.get("/policy/acceptances")
-async def list_policy_acceptances(_: dict = Depends(admin_required)):
+async def list_policy_acceptances(actor: dict = Depends(admin_required)):
     """Everyone with their latest acknowledgement, plus whether it covers the current version."""
     conn = get_conn()
     users = conn.execute("SELECT id,name,email,role,campus,department FROM users ORDER BY name").fetchall()
+    if admin_campus(actor):
+        users = [u for u in users if (u["campus"] or "") == admin_campus(actor)]
     out = []
     for u in users:
         last = conn.execute("SELECT policy_version, accepted_at, signed_name, ip FROM policy_acceptances WHERE user_id = ? ORDER BY accepted_at DESC LIMIT 1",
@@ -1544,7 +1551,8 @@ async def list_users(user: dict = Depends(get_current_user)):
     conn = get_conn()
     rows = conn.execute("SELECT id,email,name,role,department,campus,supervisor,supervisor_name,employee_id,phone,unit_scope,created_at FROM users ORDER BY created_at DESC").fetchall()
     conn.close()
-    return [dict(r) for r in rows]
+    own = admin_campus(user)
+    return [dict(r) for r in rows if not own or (r["campus"] or "") == own or r["id"] == user["id"]]
 
 
 @api.post("/users")
@@ -3188,7 +3196,7 @@ async def list_compliance(user: dict = Depends(get_current_user)):
 
 def _compliance_scope(conn, user: dict, asset_id: Optional[str] = None, cid: Optional[str] = None):
     """A Campus Admin only handles compliance items tied to an asset of their own campus."""
-    if user.get("role") != "campus_admin":
+    if user.get("role") != "campus_admin" and not admin_campus(user):
         return
     own = conn is None
     conn = conn or get_conn()
@@ -3256,7 +3264,7 @@ async def delete_compliance(cid: str, user: dict = Depends(admin_required)):
 # ---- Activity log ----
 @api.get("/activity")
 async def get_activity(
-    _: dict = Depends(admin_required),
+    user: dict = Depends(admin_required),
     page: int = Query(1, ge=1),
     limit: int = Query(30, ge=1, le=100),
     event_type: Optional[str] = None,
@@ -3267,6 +3275,9 @@ async def get_activity(
     type_filter = ""
     if event_type and event_type != "all":
         type_filter = f"WHERE type = '{event_type}'"
+    own = admin_campus(user)       # a campus-bound Resources Admin only sees events of their own campus
+    if own:
+        type_filter += (" AND " if type_filter else "WHERE ") + "campus = ?"
 
     rows = conn.execute(f"""
         SELECT * FROM (
@@ -3348,7 +3359,7 @@ async def get_activity(
         {type_filter}
         ORDER BY at DESC
         LIMIT ? OFFSET ?
-    """, (limit, offset)).fetchall()
+    """, ((own,) if own else ()) + (limit, offset)).fetchall()
 
     total = conn.execute(f"""
         SELECT COUNT(*) FROM (
@@ -3361,6 +3372,16 @@ async def get_activity(
         ) e {type_filter}
     """).fetchone()[0]
 
+    if own:
+        total = conn.execute(f"""
+            SELECT COUNT(*) FROM (
+                SELECT 'asset_created' AS type, campus FROM assets
+                UNION ALL SELECT 'ownership_transfer', NULL FROM ownership_logs
+                UNION ALL SELECT 'fault_reported', NULL FROM faults
+                UNION ALL SELECT 'fault_resolved', NULL FROM faults WHERE resolved_at IS NOT NULL
+                UNION ALL SELECT 'user_created', campus FROM users
+            ) e WHERE campus = ?{" AND type = '" + event_type + "'" if event_type and event_type != "all" else ""}
+        """, (own,)).fetchone()[0]
     conn.close()
     return {"items": [dict(r) for r in rows], "total": total, "page": page, "limit": limit}
 
@@ -3718,7 +3739,7 @@ def assign_cc(conn, campus: str, level: int = 1, units=None):
     # roles decide who is copied, so a differently spelled name never drops anyone: super admins and admins (admin resources)
     # everywhere, the campus admins of the asset's campus, and (level 1 only) that campus's leaders
     for u in users:
-        if u["role"] in ("super_admin", "admin") or (campus and u["role"] == "campus_admin" and u["campus"] == campus) \
+        if u["role"] == "super_admin" or (u["role"] == "admin" and (not u["campus"] or not campus or u["campus"] == campus)) or (campus and u["role"] == "campus_admin" and u["campus"] == campus) \
                 or (campus and level != 2 and u["role"] == "leader" and u["campus"] == campus):
             chosen[u["email"].strip()] = u["name"]
     for n in names:
@@ -4171,6 +4192,9 @@ async def list_assignments(status: Optional[str] = None, user: dict = Depends(ge
     if user["role"] == "ict_admin":     # read-only overview: hand-overs to people of their own campus, plus their own
         cond.append("(to_user_id = ? OR created_by = ? OR approver_id = ? OR to_user_id IN (SELECT id FROM users WHERE campus = ?))")
         params += [user["id"], user["id"], user["id"], user.get("campus") or ""]
+    elif admin_campus(user):
+        cond.append("(to_user_id = ? OR created_by = ? OR approver_id = ? OR to_user_id IN (SELECT id FROM users WHERE campus = ?))")
+        params += [user["id"], user["id"], user["id"], admin_campus(user)]
     elif user["role"] not in ADMIN_ROLES:
         cond.append("(to_user_id = ? OR created_by = ? OR approver_id = ?)"); params += [user["id"], user["id"], user["id"]]
     if cond:
@@ -5458,6 +5482,8 @@ async def list_loans(user: dict = Depends(get_current_user), scope: str = "mine"
             conds += ["b.campus = ?", f"b.category IN ({','.join('?' * len(ICT_CATEGORIES))})"]; params += [user.get("campus") or "", *ICT_CATEGORIES]
         elif user["role"] == "admin":
             conds.append(f"b.category NOT IN ({','.join('?' * len(ICT_CATEGORIES))})"); params += list(ICT_CATEGORIES)
+            if admin_campus(user):
+                conds.append("b.campus = ?"); params.append(admin_campus(user))
         else:
             conn.close()
             raise HTTPException(403, "Tidak diizinkan")
@@ -6092,6 +6118,8 @@ def _loan_scope(user: dict, campus: Optional[str], alias: str = "b") -> tuple:
         conds += [f"{alias}.campus = ?", f"{alias}.category IN ({marks})"]; params += [user.get("campus") or "", *ICT_CATEGORIES]
     elif user["role"] == "admin":
         conds.append(f"{alias}.category NOT IN ({marks})"); params += list(ICT_CATEGORIES)
+        if admin_campus(user):
+            conds.append(f"{alias}.campus = ?"); params.append(admin_campus(user))
     if campus and user["role"] not in CAMPUS_BOUND:
         conds.append(f"{alias}.campus = ?"); params.append(campus)
     return conds, params
@@ -6256,6 +6284,8 @@ async def loan_dashboard(user: dict = Depends(loan_viewer_required), campus: Opt
         asset_conds += ["a.campus = ?", f"a.category IN ({marks})"]; asset_params += [user.get("campus") or "", *ICT_CATEGORIES]
     elif user["role"] == "admin":
         asset_conds.append(f"a.category NOT IN ({marks})"); asset_params += list(ICT_CATEGORIES)
+        if admin_campus(user):
+            asset_conds.append("a.campus = ?"); asset_params.append(admin_campus(user))
     if campus and user["role"] not in CAMPUS_BOUND:
         asset_conds.append("a.campus = ?"); asset_params.append(campus)
     broken = [dict(r) for r in conn.execute(f"""SELECT a.id, a.name, a.asset_tag, a.status, a.campus, a.category FROM assets a JOIN asset_loan_settings s ON s.asset_id = a.id
@@ -6830,7 +6860,7 @@ def _get_room(conn, cid):
 
 
 def _room_visible(user: dict, room: dict) -> bool:
-    if user["role"] in ADMIN_ROLES:
+    if user["role"] in ADMIN_ROLES and not (admin_campus(user) and room.get("campus") != admin_campus(user)):
         return True
     campus = (user.get("campus") or "").strip()
     return room.get("responsible_user_id") == user["id"] or bool(campus and room.get("campus") == campus)
