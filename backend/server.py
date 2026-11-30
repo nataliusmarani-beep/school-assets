@@ -376,6 +376,13 @@ def init_db():
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS asset_options (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (kind, name)
+    );
     CREATE TABLE IF NOT EXISTS classroom_handovers (
         id TEXT PRIMARY KEY,
         classroom_id TEXT NOT NULL,
@@ -2519,6 +2526,8 @@ async def create_asset(body: AssetIn, user: dict = Depends(asset_manager_require
     ts = now_iso()
     conn = get_conn()
     body.location = resolve_room(conn, body.campus or "", body.location, bool(body.allow_new_room))
+    body.building = canon_option(conn, "building", body.building)
+    body.department = canon_option(conn, "department", body.department)
     # An owner that is a real user must confirm receipt first; the asset starts unassigned until then.
     to_user = (require_user(conn, body.assigned_to_user_id, body.assigned_to_name)
                if (body.assigned_to_name or body.assigned_to_user_id) else None)
@@ -3011,6 +3020,12 @@ async def update_asset(aid: str, body: AssetUpdate, user: dict = Depends(asset_m
         if cur_loc and _room_key(updates["location"]) != _room_key(cur_loc["location"]):    # a changed room goes through the master list
             updates["location"] = resolve_room(rc, updates.get("campus", cur_loc["campus"]) or "", updates["location"], allow_new_room)
         rc.close()
+    if "building" in updates or "department" in updates:
+        oc = get_conn()
+        for kind in OPTION_KINDS:
+            if kind in updates:
+                updates[kind] = canon_option(oc, kind, updates[kind])
+        oc.close()
     if user["role"] != "super_admin":
         conn = get_conn()
         cur = conn.execute("SELECT campus, category FROM assets WHERE id = ?", (aid,)).fetchone()
@@ -6737,6 +6752,83 @@ def sync_classrooms(conn):
         added = True
     if added:
         conn.commit()
+
+
+# ---- Pick lists for the asset form (Building, Department / Function): same idea as the room master list ----
+OPTION_KINDS = ("building", "department")
+
+
+def sync_options(conn, kind: str):
+    """Seed the list from what the assets already carry (one spelling per name, ignoring case / spaces / punctuation)."""
+    col = {"building": "building", "department": "department"}[kind]
+    have = {_room_norm(r["name"]) for r in conn.execute("SELECT name FROM asset_options WHERE kind = ?", (kind,))}
+    counts: dict = {}
+    for r in conn.execute(f"SELECT {col} AS v FROM assets WHERE {col} IS NOT NULL AND TRIM({col}) != ''"):
+        v = " ".join(r["v"].split())
+        counts[v] = counts.get(v, 0) + 1
+    added = False
+    for v, _n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        k = _room_norm(v)
+        if k and k not in have:
+            conn.execute("INSERT INTO asset_options (id,kind,name,created_at) VALUES (?,?,?,?)", (str(uuid.uuid4()), kind, v, now_iso()))
+            have.add(k)
+            added = True
+    if added:
+        conn.commit()
+
+
+def canon_option(conn, kind: str, value) -> str:
+    """Master spelling for a typed value (case / spaces); an unknown value is kept and joins the list so nothing is lost."""
+    v = " ".join((value or "").split())
+    if not v:
+        return v
+    for r in conn.execute("SELECT name FROM asset_options WHERE kind = ?", (kind,)).fetchall():
+        if _room_norm(r["name"]) == _room_norm(v):
+            return r["name"]
+    conn.execute("INSERT OR IGNORE INTO asset_options (id,kind,name,created_at) VALUES (?,?,?,?)", (str(uuid.uuid4()), kind, v, now_iso()))
+    conn.commit()
+    return v
+
+
+class OptionIn(BaseModel):
+    name: str
+    allow_similar: bool = False
+
+
+@api.get("/options/{kind}")
+async def list_options(kind: str, user: dict = Depends(get_current_user)):
+    if kind not in OPTION_KINDS:
+        raise HTTPException(404, "Unknown list")
+    conn = get_conn()
+    sync_options(conn, kind)
+    names = sorted((r["name"] for r in conn.execute("SELECT name FROM asset_options WHERE kind = ?", (kind,))), key=str.casefold)
+    conn.close()
+    return names
+
+
+@api.post("/options/{kind}")
+async def add_option(kind: str, body: OptionIn, user: dict = Depends(asset_manager_required)):
+    if kind not in OPTION_KINDS:
+        raise HTTPException(404, "Unknown list")
+    name = " ".join((body.name or "").split())
+    if not name:
+        raise HTTPException(400, "Nama tidak boleh kosong")
+    conn = get_conn()
+    sync_options(conn, kind)
+    names = [r["name"] for r in conn.execute("SELECT name FROM asset_options WHERE kind = ?", (kind,))]
+    for n in names:
+        if _room_norm(n) == _room_norm(name):
+            conn.close()
+            return {"name": n, "created": False}
+    if not body.allow_similar:
+        sim = similar_rooms(names, name)
+        if sim:
+            conn.close()
+            raise HTTPException(409, {"code": "similar_option", "name": name, "suggestions": sim[:5]})
+    conn.execute("INSERT INTO asset_options (id,kind,name,created_at) VALUES (?,?,?,?)", (str(uuid.uuid4()), kind, name, now_iso()))
+    conn.commit()
+    conn.close()
+    return {"name": name, "created": True}
 
 
 def _room_norm(s) -> str:
