@@ -28,7 +28,7 @@ export default function LoanReports() {
   const [range, setRange] = useState({ from: `${thisMonth()}-01`, to: new Date().toISOString().slice(0, 10) });
   const [usage, setUsage] = useState(null);
   const [incidents, setIncidents] = useState(null);
-  const canPickCampus = !isCampusBound(user?.role);
+  const canPickCampus = !isCampusBound(user?.role) && !(user?.role === "admin" && user?.campus);
   const cp = campus ? { campus } : {};
 
   const run = async (fn) => { try { await fn(); } catch (e) { toast.error(formatErr(e)); } };

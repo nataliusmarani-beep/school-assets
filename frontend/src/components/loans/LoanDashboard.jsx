@@ -27,7 +27,7 @@ export default function LoanDashboard() {
   const { user } = useAuth();
   const [d, setD] = useState(null);
   const [campus, setCampus] = useState("");
-  const canPickCampus = !isCampusBound(user?.role);
+  const canPickCampus = !isCampusBound(user?.role) && !(user?.role === "admin" && user?.campus);
 
   useEffect(() => {
     const load = () => api.get("/loans/dashboard", { params: { campus: campus || undefined } }).then((r) => setD(r.data)).catch((e) => toast.error(formatErr(e)));
