@@ -518,7 +518,7 @@ export default function AssetsListPage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("all_campuses")}</SelectItem>
-              {CAMPUSES.map((c) => (
+              {CAMPUSES.filter((c) => !(user?.role === "admin" && user?.campus) || c === user.campus).map((c) => (
                 <SelectItem key={c} value={c}>
                   <span className="flex items-center gap-2">
                     <span className={`w-2 h-2 rounded-full ${CAMPUS_DOT[c] || "bg-slate-400"}`} />
