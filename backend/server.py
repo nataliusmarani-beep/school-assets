@@ -1552,6 +1552,12 @@ async def report_policy_acceptances(_: dict = Depends(admin_required)):
     return _xlsx_response(wb, f"policy-acknowledgements-{datetime.now().strftime('%Y%m%d')}.xlsx")
 
 
+@api.get("/version")
+async def version():
+    """Which commit is running (Railway sets RAILWAY_GIT_COMMIT_SHA); open /api/version to check a deploy took effect."""
+    return {"commit": (os.environ.get("RAILWAY_GIT_COMMIT_SHA") or "unknown")[:7], "admin_campus_scope": True}
+
+
 # ---- Users ----
 @api.get("/users")
 async def list_users(user: dict = Depends(get_current_user)):
