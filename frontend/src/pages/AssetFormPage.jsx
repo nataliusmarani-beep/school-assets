@@ -22,6 +22,7 @@ import { ICT_CATEGORIES } from "../lib/roles";
 import { CATEGORY_VALUES, CATEGORY_KEYS } from "../i18n";
 import { campusLabel } from "../lib/campus";
 import RoomField from "../components/assets/RoomField";
+import OptionField from "../components/assets/OptionField";
 
 const CAMPUSES = ["YPJ Kuala Kencana", "YPJ TPRA"];
 // Campus-bound accounts (ICT Admin, Campus Admin, Resources Admin with a campus) can only register / edit assets of their own campus.
@@ -423,8 +424,8 @@ export default function AssetFormPage() {
           </div>
           <SelectField label={t("unit")} value={form.unit} onChange={(v)=>update("unit",v)}
             options={optionsFor("unit", UNIT_VALUES, t)} placeholder={t("select_generic")} testid="asset-unit-select"/>
-          <TextField label={t("building")} value={form.building} onChange={(v)=>update("building",v)}
-            placeholder={t("building_placeholder")} testid="asset-building-input"/>
+          <OptionField kind="building" label={t("building")} value={form.building} onChange={(v)=>update("building",v)}
+            placeholder={t("building_placeholder")} t={t} testid="asset-building-input"/>
           <RoomField label={t("room_location")} value={form.location} onChange={(v)=>update("location",v)} campus={form.campus} t={t}
             required placeholder={t("room_placeholder")} testid="asset-location-input"/>
           <div>
@@ -472,8 +473,8 @@ export default function AssetFormPage() {
               testid="asset-assign-approval-select"/>
             <p className="mt-1.5 text-xs text-slate-400">{t("assign_approval_hint")}</p>
           </div>
-          <TextField label={t("asset_department")} value={form.department} onChange={(v)=>update("department",v)}
-            placeholder={t("asset_department_placeholder")} testid="asset-department-input"/>
+          <OptionField kind="department" label={t("asset_department")} value={form.department} onChange={(v)=>update("department",v)}
+            placeholder={t("asset_department_placeholder")} t={t} testid="asset-department-input"/>
           <SelectField label={t("user_type")} value={form.user_type} onChange={(v)=>update("user_type",v)}
             options={optionsFor("ut", USER_TYPE_VALUES, t)} placeholder={t("select_generic")} testid="asset-user-type-select"/>
         </Section>
