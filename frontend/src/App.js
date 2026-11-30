@@ -30,6 +30,7 @@ import QrLabelsPage from "./pages/QrLabelsPage";
 import MyAssetsPage from "./pages/MyAssetsPage";
 import UserAssetsPage from "./pages/UserAssetsPage";
 import ClassroomsPage from "./pages/ClassroomsPage";
+import MasterListsPage from "./pages/MasterListsPage";
 import ClassroomDetailPage from "./pages/ClassroomDetailPage";
 import { SetPasswordPage, ForgotPasswordPage } from "./pages/PasswordPages";
 import { Toaster } from "./components/ui/sonner";
@@ -70,6 +71,9 @@ function App() {
             } />
             <Route path="/user-assets" element={
               <ProtectedRoute viewRoles={["ict_admin"]} adminOnly><Layout><UserAssetsPage /></Layout></ProtectedRoute>
+            } />
+            <Route path="/master-lists" element={
+              <ProtectedRoute><Layout><MasterListsPage /></Layout></ProtectedRoute>
             } />
             <Route path="/classrooms" element={
               <ProtectedRoute><Layout><ClassroomsPage /></Layout></ProtectedRoute>

@@ -6831,6 +6831,82 @@ async def add_option(kind: str, body: OptionIn, user: dict = Depends(asset_manag
     return {"name": name, "created": True}
 
 
+def _option_usage(conn, kind: str) -> dict:
+    col = kind  # "building" / "department" (validated by the caller)
+    use: dict = {}
+    for r in conn.execute(f"SELECT {col} AS v, COUNT(*) AS n FROM assets WHERE {col} IS NOT NULL AND TRIM({col}) != '' GROUP BY {col}"):
+        k = _room_norm(r["v"])
+        use[k] = use.get(k, 0) + r["n"]
+    return use
+
+
+def _retag_assets(conn, kind: str, old_name: str, new_name: str):
+    """Point every asset that carries `old_name` (case / spaces ignored) at `new_name`."""
+    key = _room_norm(old_name)
+    for r in conn.execute(f"SELECT DISTINCT {kind} AS v FROM assets WHERE {kind} IS NOT NULL AND TRIM({kind}) != ''").fetchall():
+        if _room_norm(r["v"]) == key:
+            conn.execute(f"UPDATE assets SET {kind} = ?, updated_at = ? WHERE {kind} = ?", (new_name, now_iso(), r["v"]))
+
+
+@api.get("/options/{kind}/manage")
+async def manage_options(kind: str, user: dict = Depends(asset_manager_required)):
+    if kind not in OPTION_KINDS:
+        raise HTTPException(404, "Unknown list")
+    conn = get_conn()
+    sync_options(conn, kind)
+    use = _option_usage(conn, kind)
+    rows = [{"id": r["id"], "name": r["name"], "count": use.get(_room_norm(r["name"]), 0)}
+            for r in conn.execute("SELECT id, name FROM asset_options WHERE kind = ?", (kind,))]
+    conn.close()
+    return sorted(rows, key=lambda r: r["name"].casefold())
+
+
+@api.put("/options/{kind}/{oid}")
+async def rename_option(kind: str, oid: str, body: OptionIn, user: dict = Depends(asset_manager_required)):
+    """Rename an entry everywhere it is used. A new name that already exists merges the two (assets move to the existing entry)."""
+    if kind not in OPTION_KINDS:
+        raise HTTPException(404, "Unknown list")
+    name = " ".join((body.name or "").split())
+    if not name:
+        raise HTTPException(400, "Nama tidak boleh kosong")
+    conn = get_conn()
+    cur = conn.execute("SELECT * FROM asset_options WHERE id = ? AND kind = ?", (oid, kind)).fetchone()
+    if not cur:
+        conn.close()
+        raise HTTPException(404, "Entri tidak ditemukan")
+    other = next((r for r in conn.execute("SELECT * FROM asset_options WHERE kind = ? AND id != ?", (kind, oid))
+                  if _room_norm(r["name"]) == _room_norm(name)), None)
+    merged = False
+    if other:
+        _retag_assets(conn, kind, cur["name"], other["name"])
+        conn.execute("DELETE FROM asset_options WHERE id = ?", (oid,))
+        name, merged = other["name"], True
+    else:
+        _retag_assets(conn, kind, cur["name"], name)
+        conn.execute("UPDATE asset_options SET name = ? WHERE id = ?", (name, oid))
+    conn.commit()
+    conn.close()
+    return {"name": name, "merged": merged}
+
+
+@api.delete("/options/{kind}/{oid}")
+async def delete_option(kind: str, oid: str, user: dict = Depends(asset_manager_required)):
+    if kind not in OPTION_KINDS:
+        raise HTTPException(404, "Unknown list")
+    conn = get_conn()
+    cur = conn.execute("SELECT * FROM asset_options WHERE id = ? AND kind = ?", (oid, kind)).fetchone()
+    if not cur:
+        conn.close()
+        raise HTTPException(404, "Entri tidak ditemukan")
+    if _option_usage(conn, kind).get(_room_norm(cur["name"]), 0) > 0:
+        conn.close()
+        raise HTTPException(409, "Masih dipakai oleh aset. Ganti nama atau gabungkan ke entri lain dulu.")
+    conn.execute("DELETE FROM asset_options WHERE id = ?", (oid,))
+    conn.commit()
+    conn.close()
+    return {"ok": True}
+
+
 def _room_norm(s) -> str:
     return re.sub(r"[^0-9a-z]", "", (s or "").casefold())
 
