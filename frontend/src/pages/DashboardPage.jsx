@@ -42,7 +42,7 @@ export default function DashboardPage() {
   const [sending, setSending] = useState(false);
 
   const [campus, setCampus] = useState("all");
-  const canPickCampus = ["super_admin", "admin", "campus_admin", "leader"].includes(user?.role);     // these see every campus; the others are already limited to theirs
+  const canPickCampus = ["super_admin", "admin", "campus_admin", "leader"].includes(user?.role) && !(user?.role === "admin" && user?.campus);     // these see every campus; the others are already limited to theirs
   useEffect(() => {
     api.get("/dashboard/stats", { params: { campus: canPickCampus && campus !== "all" ? campus : undefined } })
       .then((r) => setStats(r.data)).finally(() => setLoading(false));
