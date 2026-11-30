@@ -24,6 +24,8 @@ import { campusLabel } from "../lib/campus";
 import RoomField from "../components/assets/RoomField";
 
 const CAMPUSES = ["YPJ Kuala Kencana", "YPJ TPRA"];
+// Campus-bound accounts (ICT Admin, Campus Admin, Resources Admin with a campus) can only register / edit assets of their own campus.
+const LOCKED_CAMPUS = (u) => (u && (u.role === "ict_admin" || u.role === "campus_admin" || u.role === "admin") && u.campus) ? u.campus : "";
 
 const UNIT_VALUES = ["paud", "sd", "smp", "admin", "shared"];
 const CONDITION_VALUES = ["good", "fair", "poor", "damaged"];
@@ -152,7 +154,7 @@ export default function AssetFormPage() {
 
   const [form, setForm] = useState({
     name: "", asset_tag: qs.get("tag") || "", category: user?.role === "admin" ? "Furniture" : "IT Equipment", asset_type: "School Asset", description: "",
-    campus: "", location: "", status: "active", purchase_price: "",
+    campus: LOCKED_CAMPUS(user), location: "", status: "active", purchase_price: "",
     purchase_date: new Date().toISOString().split("T")[0],
     useful_life_years: DEFAULT_USEFUL_LIFE[user?.role === "admin" ? "Furniture" : "IT Equipment"], warranty_end_date: "", serial_number: "",
     supplier: "", assigned_to_name: "", assigned_to_user_id: null, assignment_kind: "personal", quantity: 1, photo_path: null, documents: [],
@@ -410,12 +412,12 @@ export default function AssetFormPage() {
         <Section title={t("section_location")}>
           <div>
             <Label className="label-mono">{t("campus")}</Label>
-            <Select value={form.campus || ""} onValueChange={(v)=>update("campus",v)}>
+            <Select value={form.campus || ""} onValueChange={(v)=>update("campus",v)} disabled={!!LOCKED_CAMPUS(user)}>
               <SelectTrigger className={FIELD_CLS} data-testid="asset-campus-select">
                 <SelectValue placeholder={t("select_campus")}/>
               </SelectTrigger>
               <SelectContent>
-                {CAMPUSES.map((c)=>(<SelectItem key={c} value={c}>{campusLabel(c)}</SelectItem>))}
+                {CAMPUSES.filter((c)=>!LOCKED_CAMPUS(user) || c === LOCKED_CAMPUS(user)).map((c)=>(<SelectItem key={c} value={c}>{campusLabel(c)}</SelectItem>))}
               </SelectContent>
             </Select>
           </div>
