@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { useAuth } from "../context/AuthContext";
 import { Plus, Trash2, Pencil, Upload, Mail, KeyRound, Search, X } from "lucide-react";
 import BulkUsersDialog from "../components/BulkUsersDialog";
-import { isAdminRole, isSuperAdmin, isCampusAdmin } from "../lib/roles";
+import { isAdminRole, isSuperAdmin, isCampusLimited } from "../lib/roles";
 import { campusLabel } from "../lib/campus";
 
 const EMPTY_FORM = { name: "", email: "", password: "", role: "staff", department: "", campus: "", supervisor_name: "", supervisor: "", employee_id: "", phone: "", unit_scope: "" };
@@ -183,7 +183,7 @@ function FormFields({ values, set, isEdit, t, allNames, allDepts, users, canSupe
 export default function UsersPage() {
   const { t } = useLang();
   const { user } = useAuth();
-  const limited = isCampusAdmin(user?.role);   // Campus Admin: own campus, staff / ICT Admin accounts only
+  const limited = isCampusLimited(user);   // Campus Admin: own campus, staff / ICT Admin accounts only
   const ownCampus = limited ? (user?.campus || "") : "";
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);

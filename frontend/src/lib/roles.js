@@ -6,6 +6,8 @@ export const isCampusAdmin = (role) => role === "campus_admin";
 export const isCampusBound = (role) => role === "ict_admin" || role === "campus_admin";
 // Admin, Super Admin and Campus Admin (Campus Admin only for their own campus).
 export const isManagerRole = (role) => isAdminRole(role) || role === "campus_admin";
+// A Resources Admin (role admin) with a campus on the account only works within that campus.
+export const isCampusLimited = (user) => user?.role === "campus_admin" || (user?.role === "admin" && !!user?.campus);
 export const isLeader = (role) => role === "leader";
 // Leaders can read everything but never change anything.
 export const canWrite = (role) => role !== "leader";
@@ -13,5 +15,5 @@ export const canWrite = (role) => role !== "leader";
 export const ICT_CATEGORIES = ["IT Equipment", "AV Equipment", "Music Equipment"];
 export const canManageAsset = (user, asset) =>
   user?.role === "super_admin" ||
-  (user?.role === "admin" && !!asset && !ICT_CATEGORIES.includes(asset.category)) ||   // Admin: every asset except ICT / media
+  (user?.role === "admin" && !!asset && !ICT_CATEGORIES.includes(asset.category) && (!user.campus || user.campus === (asset.campus || ""))) ||   // Admin: every asset except ICT / media
   (isCampusBound(user?.role) && !!asset && (user.role === "campus_admin" || ICT_CATEGORIES.includes(asset.category)) && !!user.campus && user.campus === (asset.campus || ""));
