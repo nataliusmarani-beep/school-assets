@@ -4108,9 +4108,9 @@ async def user_assets(uid: str, user: dict = Depends(get_current_user)):
     if not u:
         conn.close()
         raise HTTPException(404, "User not found")
-    if user["role"] == "ict_admin" and user["id"] != uid and (u["campus"] or "") != (user.get("campus") or ""):
+    if (user["role"] == "ict_admin" or not _admin_sees_all(user)) and user["id"] != uid and (u["campus"] or "") != (user.get("campus") or ""):
         conn.close()
-        raise HTTPException(403, "ICT Admin hanya dapat melihat pengguna di kampusnya sendiri.")
+        raise HTTPException(403, "Anda hanya dapat melihat pengguna di kampus Anda sendiri.")
     out = _user_bundle(conn, uid)
     out["user"] = dict(u)
     conn.close()
@@ -4125,7 +4125,7 @@ async def dashboard_users(user: dict = Depends(get_current_user)):
     conn = get_conn()
     users = [dict(r) for r in conn.execute(
         "SELECT id,name,email,role,department,campus FROM users ORDER BY name").fetchall()]
-    if user["role"] == "ict_admin":
+    if user["role"] == "ict_admin" or not _admin_sees_all(user):
         users = [u for u in users if (u["campus"] or "") == (user.get("campus") or "")]
     stats = {u["id"]: {"personal_count": 0, "class_count": 0, "pending_count": 0,
                        "purchase_value": 0, "book_value": 0, "oldest_pending": None} for u in users}
