@@ -657,8 +657,10 @@ def ensure_asset_manager(user: dict, campus: str, category: str):
     role = user.get("role")
     if role == "super_admin" or is_ict_pic(user, campus, category):
         return
-    if role == "admin" and category not in ICT_CATEGORIES:   # Admin handles every asset except ICT / media
-        return
+    if role == "admin" and category not in ICT_CATEGORIES:   # Admin handles every asset except ICT / media (only on their own campus when the account has one)
+        own = (user.get("campus") or "").strip()
+        if not own or own == (campus or ""):
+            return
     raise HTTPException(403, "Akses ditolak: Admin hanya mengelola aset non-ICT; Campus Admin dan ICT Admin hanya di kampusnya sendiri.")
 
 
@@ -2009,9 +2011,17 @@ def is_admin_user(user: dict) -> bool:
     return user.get("role") in ADMIN_ROLES
 
 
+def _admin_sees_all(user: dict) -> bool:
+    """Super Admin, leaders and Campus Admin see every campus; an Admin (Admin Resource) with a campus on the account is held to that campus."""
+    role = user.get("role")
+    if role == "admin":
+        return not (user.get("campus") or "").strip()
+    return role in ADMIN_ROLES or role in ("leader", "campus_admin")
+
+
 def asset_scope(user: dict, prefix: str = "") -> tuple:
     """(sql_condition, params) limiting an assets query to what this user may see; ("", []) for admins and leaders."""
-    if is_admin_user(user) or user.get("role") in ("leader", "campus_admin"):     # Campus Admin may look at every campus; editing stays on their own (ensure_asset_manager)
+    if _admin_sees_all(user):     # Campus Admin may look at every campus; editing stays on their own (ensure_asset_manager)
         return "", []
     campus = (user.get("campus") or "").strip()
     if campus:
@@ -2020,7 +2030,7 @@ def asset_scope(user: dict, prefix: str = "") -> tuple:
 
 
 def can_view_asset(user: dict, asset: dict) -> bool:
-    if is_admin_user(user) or user.get("role") in ("leader", "campus_admin"):
+    if _admin_sees_all(user):
         return True
     campus = (user.get("campus") or "").strip()
     return asset.get("assigned_to_user_id") == user["id"] or bool(campus and asset.get("campus") == campus)
