@@ -1502,10 +1502,12 @@ async def accept_policy(body: PolicyAcceptIn, request: Request, user: dict = Dep
 
 
 @api.get("/policy/acceptances")
-async def list_policy_acceptances(_: dict = Depends(admin_required)):
+async def list_policy_acceptances(actor: dict = Depends(admin_required)):
     """Everyone with their latest acknowledgement, plus whether it covers the current version."""
     conn = get_conn()
     users = conn.execute("SELECT id,name,email,role,campus,department FROM users ORDER BY name").fetchall()
+    if admin_campus(actor):
+        users = [u for u in users if (u["campus"] or "") == admin_campus(actor)]
     out = []
     for u in users:
         last = conn.execute("SELECT policy_version, accepted_at, signed_name, ip FROM policy_acceptances WHERE user_id = ? ORDER BY accepted_at DESC LIMIT 1",
@@ -3194,7 +3196,7 @@ async def list_compliance(user: dict = Depends(get_current_user)):
 
 def _compliance_scope(conn, user: dict, asset_id: Optional[str] = None, cid: Optional[str] = None):
     """A Campus Admin only handles compliance items tied to an asset of their own campus."""
-    if user.get("role") != "campus_admin":
+    if user.get("role") != "campus_admin" and not admin_campus(user):
         return
     own = conn is None
     conn = conn or get_conn()
@@ -3262,7 +3264,7 @@ async def delete_compliance(cid: str, user: dict = Depends(admin_required)):
 # ---- Activity log ----
 @api.get("/activity")
 async def get_activity(
-    _: dict = Depends(admin_required),
+    user: dict = Depends(admin_required),
     page: int = Query(1, ge=1),
     limit: int = Query(30, ge=1, le=100),
     event_type: Optional[str] = None,
@@ -3273,6 +3275,9 @@ async def get_activity(
     type_filter = ""
     if event_type and event_type != "all":
         type_filter = f"WHERE type = '{event_type}'"
+    own = admin_campus(user)       # a campus-bound Resources Admin only sees events of their own campus
+    if own:
+        type_filter += (" AND " if type_filter else "WHERE ") + "campus = ?"
 
     rows = conn.execute(f"""
         SELECT * FROM (
@@ -3354,7 +3359,7 @@ async def get_activity(
         {type_filter}
         ORDER BY at DESC
         LIMIT ? OFFSET ?
-    """, (limit, offset)).fetchall()
+    """, ((own,) if own else ()) + (limit, offset)).fetchall()
 
     total = conn.execute(f"""
         SELECT COUNT(*) FROM (
@@ -3367,6 +3372,16 @@ async def get_activity(
         ) e {type_filter}
     """).fetchone()[0]
 
+    if own:
+        total = conn.execute(f"""
+            SELECT COUNT(*) FROM (
+                SELECT 'asset_created' AS type, campus FROM assets
+                UNION ALL SELECT 'ownership_transfer', NULL FROM ownership_logs
+                UNION ALL SELECT 'fault_reported', NULL FROM faults
+                UNION ALL SELECT 'fault_resolved', NULL FROM faults WHERE resolved_at IS NOT NULL
+                UNION ALL SELECT 'user_created', campus FROM users
+            ) e WHERE campus = ?{" AND type = '" + event_type + "'" if event_type and event_type != "all" else ""}
+        """, (own,)).fetchone()[0]
     conn.close()
     return {"items": [dict(r) for r in rows], "total": total, "page": page, "limit": limit}
 
