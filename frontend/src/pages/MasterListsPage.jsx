@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../components/ui/dialog";
 import { toast } from "sonner";
+import { Link } from "react-router-dom";
 import { Plus, Search, Pencil, Trash2 } from "lucide-react";
 
 const KINDS = ["building", "department"];
@@ -96,7 +97,9 @@ export default function MasterListsPage() {
               : shown.length === 0 ? <tr><td colSpan={3} className="text-center text-slate-500 py-12">{t("opt_none")}</td></tr>
               : shown.map((i) => (
                 <tr key={i.id} className="border-b border-slate-100 hover:bg-slate-50" data-testid="ml-row">
-                  <td className="py-3 px-4 font-medium text-slate-900">{i.name}</td>
+                  <td className="py-3 px-4 font-medium text-slate-900">
+                    <Link to={`/assets?${kind}=${encodeURIComponent(i.name)}`} className="hover:underline hover:text-blue-800" data-testid="ml-link">{i.name}</Link>
+                  </td>
                   <td className="py-3 px-4 text-right font-mono text-slate-700">{i.count}</td>
                   <td className="py-3 px-4 text-right whitespace-nowrap">
                     <button onClick={() => setDialog({ id: i.id, name: i.name })} className="text-slate-400 hover:text-slate-900 mr-3" title={t("cr_edit")} aria-label={t("cr_edit")}>
