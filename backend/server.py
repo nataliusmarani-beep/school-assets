@@ -2111,6 +2111,8 @@ async def list_assets(
     assigned_to: Optional[str] = None,
     unit: Optional[str] = None,
     ids: Optional[str] = None,
+    building: Optional[str] = None,
+    department: Optional[str] = None,
 ):
     conn = get_conn()
     conditions = []
@@ -2147,6 +2149,7 @@ async def list_assets(
     assets = [row_to_dict(r) for r in rows]
     if unit:
         assets = [a for a in assets if unit_matches(a, unit)]
+    assets = option_filter(assets, building, department)
     pend = {r["asset_id"]: {"to_name": r["to_name"], "created_at": r["created_at"], "status": r["status"], "approver_name": r["approver_name"]}
             for r in conn.execute("SELECT asset_id, to_name, created_at, status, approver_name FROM assignments "
                                   "WHERE status IN ('pending', 'awaiting_approval') OR (status = 'accepted' AND applied = 0)")}
@@ -2157,6 +2160,15 @@ async def list_assets(
         a["pending_assignment"] = pend.get(a["id"])
         a["borrowable"] = lend.get(a["id"])      # 1 / 0 once someone decided, None while still undecided
         a["unit_guess"] = "" if a.get("unit") else (guess_unit(a.get("name") or "", a.get("item_type") or "", a.get("location") or "") or "")
+    return assets
+
+
+def option_filter(assets: list, building: Optional[str], department: Optional[str]) -> list:
+    """Keep the assets whose Building / Department matches (same spelling rule as the master list: case, spaces, punctuation ignored)."""
+    for col, want in (("building", building), ("department", department)):
+        if want:
+            k = _room_norm(want)
+            assets = [a for a in assets if _room_norm(a.get(col) or "") == k]
     return assets
 
 
@@ -2697,6 +2709,8 @@ async def export_assets(
     location:    Optional[str] = None,
     assigned_to: Optional[str] = None,
     unit:        Optional[str] = None,
+    building:    Optional[str] = None,
+    department:  Optional[str] = None,
 ):
     import openpyxl
     conn = get_conn()
@@ -2740,6 +2754,8 @@ async def export_assets(
     for r in rows:
         d = dict(r)
         if unit and not unit_matches(d, unit):
+            continue
+        if not option_filter([d], building, department):
             continue
         ws.append([_cell(d, k) for k in IMPORT_COLUMNS + ["created_at"]])
 

@@ -331,6 +331,9 @@ export default function AssetsListPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState(() => new URLSearchParams(window.location.search).get("search") || "");
   const [campus, setCampus] = useState("all");
+  // set from the Buildings & departments page (?building=… / ?department=…); shown as a chip that clears it
+  const [building, setBuilding] = useState(() => new URLSearchParams(window.location.search).get("building") || "");
+  const [department, setDepartment] = useState(() => new URLSearchParams(window.location.search).get("department") || "");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
   const [unit, setUnit] = useState("all");
@@ -381,6 +384,8 @@ export default function AssetsListPage() {
       if (category !== "all") params.category = category;
       if (status !== "all") params.status = status;
       if (unit !== "all") params.unit = unit;
+      if (building) params.building = building;
+      if (department) params.department = department;
       const res = await api.get("/assets/export", { params, responseType: "blob" });
       const url = URL.createObjectURL(res.data);
       const a = document.createElement("a");
@@ -411,7 +416,7 @@ export default function AssetsListPage() {
   // Accordion: assets grouped by category, each group collapsible with its asset count.
   // Groups stay collapsed by default; searching or filtering opens them so the matches are visible.
   const [openCats, setOpenCats] = useState(new Set());
-  const filtering = !!search || category !== "all" || campus !== "all" || status !== "all" || unit !== "all";
+  const filtering = !!search || !!building || !!department || category !== "all" || campus !== "all" || status !== "all" || unit !== "all";
   const catLabel = (c) => { const i = CATEGORY_VALUES.indexOf(c); return i >= 0 ? t(CATEGORY_KEYS[i]) : (c || "—"); };
   const groups = (() => {
     const by = new Map();
@@ -431,6 +436,8 @@ export default function AssetsListPage() {
     if (category !== "all") params.category = category;
     if (status !== "all") params.status = status;
     if (unit !== "all") params.unit = unit;
+    if (building) params.building = building;
+    if (department) params.department = department;
     api.get("/assets", { params })
       .then(async (r) => {
         r.data.forEach((a) => known.current.set(a.id, a));
@@ -457,7 +464,7 @@ export default function AssetsListPage() {
     const t = setTimeout(load, 200);
     return () => clearTimeout(t);
     /* eslint-disable-next-line */
-  }, [search, campus, category, status, unit]);
+  }, [search, campus, category, status, unit, building, department]);
 
   return (
     <div className="p-6 lg:p-10 max-w-[1600px] mx-auto" data-testid="assets-page">
@@ -569,6 +576,17 @@ export default function AssetsListPage() {
           </Select>
         </div>
       </div>
+
+      {(building || department) && (
+        <div className="-mt-3 mb-6 flex flex-wrap gap-2" data-testid="option-filter-chips">
+          {[["building", building, setBuilding, t("building")], ["department", department, setDepartment, t("asset_department")]].filter(([, v]) => v).map(([k, v, set, label]) => (
+            <button key={k} onClick={() => { set(""); const u = new URL(window.location.href); u.searchParams.delete(k); window.history.replaceState(null, "", u); }}
+              className="inline-flex items-center gap-2 bg-slate-900 text-white text-xs px-3 py-1.5 hover:bg-slate-700" data-testid={`chip-${k}`}>
+              <span className="opacity-70">{label}:</span> {v} <XCircle className="w-3.5 h-3.5" strokeWidth={1.75} />
+            </button>
+          ))}
+        </div>
+      )}
 
       {isAdmin && selected.size > 0 && (
         <div className="sticky top-0 z-20 mb-3 flex flex-wrap items-center gap-3 bg-blue-50 border border-blue-200 px-4 py-2.5 text-sm shadow-sm" data-testid="bulk-transfer-bar">
